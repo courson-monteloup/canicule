@@ -1,0 +1,14 @@
+data/canicule_etat.json
+data/canicule_personnes.json
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Temporary files
+*.tmp
+~*
+*.swp
+*.swo
+*~
