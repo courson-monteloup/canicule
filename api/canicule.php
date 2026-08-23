@@ -1,11 +1,8 @@
 <?php
-session_start();
+require_once __DIR__ . '/../../portail/api/lib/auth.php';
+bootSession();
 
 // ── Constantes ──────────────────────────────────────────────────────────────
-define('PASSWORD',       'MOT_DE_PASSE_RETIRE');
-define('ELUS',           ['Élu A', 'Élu B', 'Élu C', 'Élu D', 'Élu E',
-                          'Élu F', 'Élu G', 'Élu H', 'Élu I', 'Élu J',
-                          'Élu K', 'Élu L']);
 define('DATA_DIR',       __DIR__ . '/../data/');
 define('PERSONNES_FILE', DATA_DIR . 'canicule_personnes.json');
 define('ETAT_FILE',      DATA_DIR . 'canicule_etat.json');
@@ -167,21 +164,18 @@ function loadPersonnes(): array {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function jsonBody(): array {
-    $raw = file_get_contents('php://input');
-    if (empty($raw)) return [];
-    $data = json_decode($raw, true);
-    return is_array($data) ? $data : [];
-}
-
-function respond(array $data, int $code = 200): void {
-    http_response_code($code);
-    echo json_encode($data, JSON_UNESCAPED_UNICODE);
-    exit;
-}
-
 function presenceList(array $etat): array {
     return array_keys($etat['presence']);
+}
+
+/** Noms complets des comptes portail actifs — remplace l'ancienne liste ELUS
+ * codée en dur, pour rester à jour automatiquement au fil des comptes créés
+ * ou désactivés dans comptes.html. Même valeur que celle stampée comme identité
+ * ($currentElu), pour que les comparaisons ("assigné à moi", elu_assigne===...)
+ * restent cohérentes. */
+function elusActifs(): array {
+    $stmt = db()->query('SELECT nom_complet FROM portail_comptes WHERE actif = 1');
+    return $stmt->fetchAll(PDO::FETCH_COLUMN);
 }
 
 // ── Auth guard ───────────────────────────────────────────────────────────────
@@ -189,38 +183,10 @@ function presenceList(array $etat): array {
 $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'];
 
-$publicActions = ['login', 'logout'];
-if (!in_array($action, $publicActions) && empty($_SESSION['elu'])) {
-    respond(['error' => 'Non authentifié'], 401);
-}
-
-$currentElu = $_SESSION['elu'] ?? '';
+$compte     = requireLogin();
+$currentElu = $compte['nom_complet'] ?? $compte['identifiant'];
 
 // ── Routing ──────────────────────────────────────────────────────────────────
-
-// POST ?action=login
-if ($method === 'POST' && $action === 'login') {
-    $body = jsonBody();
-    $pwd  = $body['password'] ?? '';
-    $elu  = $body['elu'] ?? '';
-
-    if (!hash_equals(PASSWORD, $pwd) || !in_array($elu, ELUS)) {
-        respond(['error' => 'Identifiants incorrects'], 401);
-    }
-    $_SESSION['elu'] = $elu;
-    respond(['ok' => true, 'elu' => $elu]);
-}
-
-// POST ?action=logout
-if ($method === 'POST' && $action === 'logout') {
-    $etat = loadEtat();
-    if ($currentElu !== '') {
-        unset($etat['presence'][$currentElu]);
-        saveEtat($etat);
-    }
-    session_destroy();
-    respond(['ok' => true]);
-}
 
 // GET ?action=state
 if ($method === 'GET' && $action === 'state') {
@@ -295,6 +261,7 @@ if ($method === 'GET' && $action === 'state') {
     respond([
         'version'        => $etat['version'],
         'elu'            => $currentElu,
+        'elus'           => elusActifs(),
         'presence'       => presenceList($etat),
         'episodes'       => $episodesList,
         'episode_id'     => $idx !== null ? $etat['episodes'][$idx]['id'] : null,
@@ -326,7 +293,7 @@ if ($method === 'PATCH' && $action === 'assign') {
     $body = jsonBody();
     $elu  = $body['elu'] ?? '';
 
-    if ($elu !== '' && !in_array($elu, ELUS)) {
+    if ($elu !== '' && !in_array($elu, elusActifs())) {
         respond(['error' => 'Élu invalide'], 400);
     }
 
@@ -379,7 +346,7 @@ if ($method === 'POST' && $action === 'contact') {
 
     // Validation elu
     $eluContact = $body['elu'] ?? '';
-    if (!in_array($eluContact, ELUS)) {
+    if (!in_array($eluContact, elusActifs())) {
         $eluContact = $currentElu;
     }
 

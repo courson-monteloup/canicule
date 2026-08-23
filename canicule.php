@@ -1,3 +1,8 @@
+<?php
+require_once __DIR__ . '/../portail/api/lib/auth.php';
+bootSession();
+requireLoginPage();
+?>
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -10,9 +15,7 @@
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
            background: #f4f5f7; color: #222; font-size: 14px; line-height: 1.5; }
 
-    /* Auth */
-    #auth-screen { display:flex; align-items:center; justify-content:center;
-                   min-height:100vh; background:#f4f5f7; }
+    /* Modales (réutilisées par la modale "nouvelle crise") */
     .auth-card { background:#fff; border-radius:12px; padding:32px; width:340px;
                  box-shadow:0 4px 24px rgba(0,0,0,.1); }
     .auth-card h1 { font-size:1.2rem; color:#1a3a5c; margin-bottom:6px; }
@@ -31,6 +34,11 @@
 
     header { background:#1a3a5c; color:#fff; padding:10px 20px;
              display:flex; align-items:center; gap:12px; flex-shrink:0; }
+    .logo-circle { width:38px; height:38px; border-radius:50%; background:#fff; display:flex;
+      align-items:center; justify-content:center; flex-shrink:0; overflow:hidden; transition:transform .15s; }
+    .logo-circle img { width:100%; height:100%; object-fit:cover; }
+    a.logo-link { display:flex; }
+    a.logo-link:hover .logo-circle { transform:scale(1.08); }
     .header-title h1 { font-size:1rem; font-weight:700; }
     .header-title p  { font-size:.75rem; opacity:.7; }
     .header-presence { margin-left:auto; font-size:.78rem; opacity:.8; }
@@ -112,29 +120,14 @@
 </head>
 <body>
 
-  <!-- Écran de connexion -->
-  <div id="auth-screen">
-    <div class="auth-card">
-      <h1>Plan Canicule 2026</h1>
-      <p>Courson-Monteloup — Accès réservé aux élus</p>
-      <div class="form-group">
-        <label for="auth-elu">Votre prénom</label>
-        <select id="auth-elu">
-          <option value="">— Choisir —</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label for="auth-pwd">Mot de passe</label>
-        <input type="password" id="auth-pwd" placeholder="Mot de passe"/>
-      </div>
-      <div class="auth-error" id="auth-error"></div>
-      <button class="btn-primary" id="auth-submit">Se connecter</button>
-    </div>
-  </div>
-
   <!-- Application principale (display:none par défaut) -->
   <div id="app-screen">
     <header>
+      <a class="logo-link" href="/apps/index.html" title="Retour à l'accueil du portail">
+        <div class="logo-circle">
+          <img src="logo_courson_transpa_small400x400.png" alt="Courson" />
+        </div>
+      </a>
       <div class="header-title">
         <h1>Plan Canicule 2026 — Courson-Monteloup</h1>
         <p id="stats-line">Chargement…</p>
@@ -205,10 +198,7 @@
   <script>
     // ── Objet global App ──
     const App = {
-      state: null, currentElu: null,
-      elus: ['Élu A', 'Élu B', 'Élu C', 'Élu D', 'Élu E',
-             'Élu F', 'Élu G', 'Élu H', 'Élu I', 'Élu J',
-             'Élu K', 'Élu L'],
+      state: null, currentElu: null, elus: [],
       filter: 'all', search: '', sortCol: 'age_max', sortDir: -1,
       map: null, markers: {}, pollTimer: null, heartbeatTimer: null,
       episodes: [], currentEpisodeId: null, readOnly: false,
@@ -222,53 +212,38 @@
         .replace(/"/g, '&quot;');
     }
 
-    // ── Auth ──
+    // ── Auth : identité fournie exclusivement par la session du portail ──
+    // Plus de sélecteur ni de mot de passe ici : si la session /apps/ n'est pas
+    // valide, l'API canicule.php répond 401 sur toute action et on redirige
+    // vers le hub, qui gère seul la connexion.
 
-    // Remplir liste élus
-    const authEluSel = document.getElementById('auth-elu');
-    App.elus.forEach(e => {
-      const o = document.createElement('option');
-      o.value = e;
-      o.textContent = e;
-      authEluSel.appendChild(o);
-    });
-
-    async function login() {
-      const elu = document.getElementById('auth-elu').value;
-      const pwd = document.getElementById('auth-pwd').value;
-      const err = document.getElementById('auth-error');
-      if (!elu) { err.textContent = 'Choisissez votre prénom.'; err.style.display = 'block'; return; }
-      try {
-        const r = await fetch('api/canicule.php?action=login', {
-          method: 'POST', credentials: 'include',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({password: pwd, elu}),
-        });
-        if (!r.ok) { err.textContent = 'Identifiants incorrects.'; err.style.display = 'block'; return; }
-        const data = await r.json();
-        App.currentElu = data.elu;
-        err.style.display = 'none';
-        showApp();
-      } catch(e) { err.textContent = 'Erreur réseau.'; err.style.display = 'block'; }
+    function redirectToLogin() {
+      location.href = '/apps/index.html?retour=' + encodeURIComponent(location.pathname);
     }
 
-    document.getElementById('auth-submit').addEventListener('click', login);
-    document.getElementById('auth-pwd').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+    function fetchState() {
+      return fetch(`api/canicule.php?action=state${episodeParam()}`, {credentials: 'include'});
+    }
 
-    function showApp() {
-      document.getElementById('auth-screen').style.display = 'none';
+    async function boot() {
+      await refresh();
+      if (!App.state) return; // redirigé vers le hub par refresh(), rien de plus à faire
       document.getElementById('app-screen').style.display = 'flex';
       initMap();
-      refresh();
+      render();
       App.heartbeatTimer = setInterval(heartbeat, 30000);
       App.pollTimer      = setInterval(poll, 30000);
     }
+
+    boot();
 
     function episodeParam() {
       return App.currentEpisodeId ? `&episode_id=${encodeURIComponent(App.currentEpisodeId)}` : '';
     }
 
     function applyEpisodeState(data) {
+      App.currentElu       = data.elu;
+      App.elus             = data.elus || [];
       App.episodes         = data.episodes || [];
       App.currentEpisodeId = data.episode_id;
       App.readOnly         = data.episode_statut !== 'actif';
@@ -288,8 +263,8 @@
     }
 
     async function refresh() {
-      const r = await fetch(`api/canicule.php?action=state${episodeParam()}`, {credentials: 'include'});
-      if (r.status === 401) { location.reload(); return; }
+      const r = await fetchState();
+      if (r.status === 401) { redirectToLogin(); return; }
       App.state = await r.json();
       applyEpisodeState(App.state);
       render();
@@ -297,13 +272,15 @@
 
     async function heartbeat() {
       const r = await fetch('api/canicule.php?action=heartbeat', {method: 'POST', credentials: 'include'});
+      if (r.status === 401) { redirectToLogin(); return; }
       if (!r.ok) return;
       const data = await r.json();
       updatePresenceBar(data.presence);
     }
 
     async function poll() {
-      const r = await fetch(`api/canicule.php?action=state${episodeParam()}`, {credentials: 'include'});
+      const r = await fetchState();
+      if (r.status === 401) { redirectToLogin(); return; }
       if (!r.ok) return;
       const data = await r.json();
       if (data.version !== App.state?.version) { App.state = data; applyEpisodeState(data); render(); }
