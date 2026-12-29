@@ -2,10 +2,10 @@
 /**
  * canicule_import.php
  * Import one-shot : CSV → JSON structuré par foyers avec géocodage.
- * Usage : https://courson-monteloup.fr/api/canicule_import.php?token=TOKEN_RETIRE
+ * Le token d'import vient de import_config.php (jamais versionné, voir
+ * import_config.sample.php). Sans ce fichier, l'import est désactivé.
  */
 
-define('IMPORT_TOKEN', 'TOKEN_RETIRE');
 define('CSV_FILE',     __DIR__ . '/../data/liste_canicule.csv');
 define('OUT_FILE',     __DIR__ . '/../data/canicule_personnes.json');
 define('GEOCODE_POSTCODE', '91680'); // code postal Courson-Monteloup
@@ -13,8 +13,16 @@ define('GEOCODE_POSTCODE', '91680'); // code postal Courson-Monteloup
 header('Content-Type: application/json; charset=utf-8');
 
 // --- Vérification token ---
+if (is_file(__DIR__ . '/import_config.php')) {
+    require_once __DIR__ . '/import_config.php';
+}
+if (!defined('IMPORT_TOKEN') || strlen(IMPORT_TOKEN) < 32) {
+    http_response_code(503);
+    echo json_encode(['error' => 'Import désactivé']);
+    exit;
+}
 $token = $_GET['token'] ?? '';
-if (!hash_equals(IMPORT_TOKEN, $token)) {
+if (!is_string($token) || !hash_equals(IMPORT_TOKEN, $token)) {
     http_response_code(401);
     echo json_encode(['error' => 'Unauthorized']);
     exit;

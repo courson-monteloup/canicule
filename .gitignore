@@ -1,3 +1,5 @@
+api/import_config.php
+data/liste_canicule.csv
 data/canicule_etat.json
 data/canicule_personnes.json
 
