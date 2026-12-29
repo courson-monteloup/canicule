@@ -11,11 +11,7 @@ define('PRESENCE_TTL',   90);
 // ── Headers HTTP ─────────────────────────────────────────────────────────────
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
-$origin = (isset($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? '');
-header('Access-Control-Allow-Origin: ' . $origin);
-header('Access-Control-Allow-Methods: GET, POST, PATCH, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type');
-header('Access-Control-Allow-Credentials: true');
+// Pas d'en-têtes CORS : les pages appelantes sont sur la même origine.
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
 
 // ── Fonctions utilitaires ────────────────────────────────────────────────────
@@ -184,6 +180,7 @@ $action = $_GET['action'] ?? '';
 $method = $_SERVER['REQUEST_METHOD'];
 
 $compte     = requireLogin();
+verifierCsrfToken();
 $currentElu = $compte['nom_complet'] ?? $compte['identifiant'];
 
 // ── Routing ──────────────────────────────────────────────────────────────────
@@ -260,6 +257,7 @@ if ($method === 'GET' && $action === 'state') {
 
     respond([
         'version'        => $etat['version'],
+        'csrf_token'     => genererCsrfToken(),
         'elu'            => $currentElu,
         'elus'           => elusActifs(),
         'presence'       => presenceList($etat),

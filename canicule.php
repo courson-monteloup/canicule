@@ -9,7 +9,7 @@ requireLoginPage();
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Canicule — Courson-Monteloup</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous"/>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -194,14 +194,14 @@ requireLoginPage();
     </div>
   </div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
   <script>
     // ── Objet global App ──
     const App = {
       state: null, currentElu: null, elus: [],
       filter: 'all', search: '', sortCol: 'age_max', sortDir: -1,
       map: null, markers: {}, pollTimer: null, heartbeatTimer: null,
-      episodes: [], currentEpisodeId: null, readOnly: false,
+      episodes: [], currentEpisodeId: null, readOnly: false, csrfToken: '',
     };
 
     function h(str) {
@@ -266,12 +266,13 @@ requireLoginPage();
       const r = await fetchState();
       if (r.status === 401) { redirectToLogin(); return; }
       App.state = await r.json();
+      App.csrfToken = App.state.csrf_token || '';
       applyEpisodeState(App.state);
       render();
     }
 
     async function heartbeat() {
-      const r = await fetch('api/canicule.php?action=heartbeat', {method: 'POST', credentials: 'include'});
+      const r = await fetch('api/canicule.php?action=heartbeat', {method: 'POST', credentials: 'include', headers: {'X-CSRF-Token': App.csrfToken}});
       if (r.status === 401) { redirectToLogin(); return; }
       if (!r.ok) return;
       const data = await r.json();
@@ -283,6 +284,7 @@ requireLoginPage();
       if (r.status === 401) { redirectToLogin(); return; }
       if (!r.ok) return;
       const data = await r.json();
+      App.csrfToken = data.csrf_token || ''; // la session peut avoir changé (reconnexion dans un autre onglet)
       if (data.version !== App.state?.version) { App.state = data; applyEpisodeState(data); render(); }
       updatePresenceBar(data.presence);
     }
@@ -291,7 +293,7 @@ requireLoginPage();
       const others = (presence || []).filter(e => e !== App.currentElu);
       const bar = document.getElementById('presence-bar');
       if (!presence || presence.length === 0) { bar.innerHTML = ''; return; }
-      bar.innerHTML = `<span class="presence-dot"></span>Connectés : ${[App.currentElu, ...others].join(', ')}`;
+      bar.innerHTML = `<span class="presence-dot"></span>Connectés : ${[App.currentElu, ...others].map(h).join(', ')}`;
     }
 
     // ── Tableau ──
@@ -415,7 +417,7 @@ requireLoginPage();
       if (field === 'elu_assigne') {
         const r = await fetch(`api/canicule.php?action=assign&foyer_id=${foyer_id}${episodeParam()}`, {
           method: 'PATCH', credentials: 'include',
-          headers: {'Content-Type': 'application/json'},
+          headers: {'Content-Type': 'application/json', 'X-CSRF-Token': App.csrfToken},
           body: JSON.stringify({elu: e.target.value}),
         });
         if (r.status === 409) alert('Cette crise est clôturée : modification refusée.');
@@ -452,7 +454,7 @@ requireLoginPage();
       if (!type && !situation && !note) return;
       const r = await fetch(`api/canicule.php?action=contact&foyer_id=${foyer_id}${episodeParam()}`, {
         method: 'POST', credentials: 'include',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': App.csrfToken},
         body: JSON.stringify({elu: App.currentElu, type, situation, note, date, personnes_ids}),
       });
       if (r.status === 409) alert('Cette crise est clôturée : modification refusée.');
@@ -476,7 +478,7 @@ requireLoginPage();
 
       const r = await fetch(`api/canicule.php?action=episode_rename&episode_id=${encodeURIComponent(current.id)}`, {
         method: 'PATCH', credentials: 'include',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': App.csrfToken},
         body: JSON.stringify({nom: trimmed}),
       });
       if (!r.ok) { alert('Erreur lors du renommage.'); return; }
@@ -504,7 +506,7 @@ requireLoginPage();
 
       const r = await fetch('api/canicule.php?action=episode_create', {
         method: 'POST', credentials: 'include',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-CSRF-Token': App.csrfToken},
         body: JSON.stringify({nom, date_debut: dateDebut, date_fin: dateFin}),
       });
       if (!r.ok) { err.textContent = 'Erreur lors de la création.'; err.style.display = 'block'; return; }
